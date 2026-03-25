@@ -1,0 +1,269 @@
+{
+  "name": "E-Commerce Chatbot - Image Product Family Matcher",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1,
+      "position": [200, 400],
+      "parameters": {
+        "updates": ["message"],
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram_bot",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "id": "2",
+      "name": "Extract Image URL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [400, 400],
+      "parameters": {
+        "jsCode": "// Extract URL from Telegram message text or caption\nconst message = $input.first().json.message;\nconst text = message?.text || message?.caption || '';\nconst chatId = message?.chat?.id;\nconst messageId = message?.message_id;\n\n// Regex to extract all URLs\nconst urlRegex = /(https?:\\/\\/[^\\s]+)/g;\nconst urls = text.match(urlRegex) || [];\n\n// Prefer image-extension URLs, fallback to first URL\nconst imageExtensions = /\\.(jpg|jpeg|png|gif|webp|bmp|svg)(\\?.*)?$/i;\nconst imageUrl = urls.find(url => imageExtensions.test(url)) || urls[0] || null;\n\nreturn [{\n  json: {\n    chatId,\n    messageId,\n    text,\n    imageUrl,\n    hasUrl: !!imageUrl\n  }\n}];"
+      }
+    },
+    {
+      "id": "3",
+      "name": "URL Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [600, 400],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "url-check",
+              "leftValue": "={{ $json.hasUrl }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "4",
+      "name": "Erreur - Pas d'URL",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [800, 580],
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "❌ Aucune URL d'image trouvée dans votre message.\n\n📌 Veuillez envoyer un message contenant une URL d'image valide.\n\nExemple : https://example.com/product.jpg",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram_bot",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "id": "5",
+      "name": "Load Product Database",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [800, 280],
+      "parameters": {
+        "jsCode": "// ============================================================\n// BASE DE DONNÉES PRODUITS E-COMMERCE\n// Personnalisez cette liste avec vos propres marques et familles\n// ============================================================\nconst productDatabase = [\n  {\n    brand: 'Nike',\n    families: [\n      { name: 'Chaussures de Running', keywords: ['running', 'jogging', 'course', 'semelle', 'amorti', 'swoosh', 'air max', 'react', 'zoom'] },\n      { name: 'Chaussures de Football', keywords: ['football', 'crampons', 'terrain', 'cleats', 'mercurial', 'tiempo'] },\n      { name: 'Vêtements Sport', keywords: ['maillot', 'short', 'legging', 'survêtement', 'dri-fit', 'veste'] },\n      { name: 'Sacs & Accessoires', keywords: ['sac', 'bandeau', 'chaussettes', 'gants', 'bonnet'] }\n    ]\n  },\n  {\n    brand: 'Adidas',\n    families: [\n      { name: 'Chaussures de Running', keywords: ['running', 'boost', 'ultraboost', 'course', 'jogging', 'trefoil', 'adizero'] },\n      { name: 'Chaussures de Football', keywords: ['football', 'predator', 'copa', 'crampons', 'x speedportal'] },\n      { name: 'Vêtements Sport', keywords: ['maillot', 'short', 'survêtement', 'climalite', 'tiro'] },\n      { name: 'Lifestyle & Sneakers', keywords: ['stan smith', 'superstar', 'gazelle', 'casual', 'lifestyle', 'forum'] }\n    ]\n  },\n  {\n    brand: 'Decathlon',\n    families: [\n      { name: 'Fitness & Musculation', keywords: ['haltères', 'musculation', 'gym', 'fitness', 'kettlebell', 'barre', 'banc', 'domyos'] },\n      { name: 'Natation', keywords: ['piscine', 'maillot de bain', 'lunettes', 'natation', 'bonnet', 'nabaiji'] },\n      { name: 'Randonnée & Trek', keywords: ['randonnée', 'trek', 'montagne', 'sac à dos', 'bâtons', 'quechua'] },\n      { name: 'Vélo & Cyclisme', keywords: ['vélo', 'cyclisme', 'casque', 'pneu', 'selle', 'btwin', 'vtt', 'velo route'] },\n      { name: 'Chaussures Multisport', keywords: ['multisport', 'polyvalent', 'chaussure sport', 'entraînement', 'kalenji'] }\n    ]\n  },\n  {\n    brand: 'Puma',\n    families: [\n      { name: 'Chaussures de Running', keywords: ['running', 'course', 'jogging', 'nitro', 'velocity', 'liberate'] },\n      { name: 'Lifestyle & Streetwear', keywords: ['casual', 'sneakers', 'streetwear', 'lifestyle', 'suede', 'clyde'] },\n      { name: 'Football', keywords: ['football', 'future', 'ultra', 'crampons', 'king'] }\n    ]\n  },\n  {\n    brand: 'Reebok',\n    families: [\n      { name: 'CrossFit & Training', keywords: ['crossfit', 'training', 'nano', 'fitness', 'musculation', 'wod'] },\n      { name: 'Chaussures Running', keywords: ['running', 'course', 'floatride', 'forever floatride'] },\n      { name: 'Lifestyle Classic', keywords: ['classic', 'casual', 'vintage', 'freestyle', 'club c', 'workout'] }\n    ]\n  },\n  {\n    brand: 'New Balance',\n    families: [\n      { name: 'Running Performance', keywords: ['running', 'fresh foam', 'fuelcell', 'course', 'marathon', '1080'] },\n      { name: 'Lifestyle & Retro', keywords: ['574', '990', '550', 'retro', 'casual', 'lifestyle'] },\n      { name: 'Training & Gym', keywords: ['training', 'gym', 'fitness', 'minimus', 'entraînement'] }\n    ]\n  },\n  {\n    brand: 'Under Armour',\n    families: [\n      { name: 'Running & Cardio', keywords: ['running', 'cardio', 'HOVR', 'infinite', 'course', 'sonic'] },\n      { name: 'Training & Fitness', keywords: ['training', 'fitness', 'tribase', 'reign', 'musculation'] },\n      { name: 'Compression & Base Layer', keywords: ['compression', 'base layer', 'sous-vêtement', 'thermique', 'coldgear', 'heatgear'] }\n    ]\n  },\n  {\n    brand: 'Asics',\n    families: [\n      { name: 'Running Haute Performance', keywords: ['running', 'gel', 'kayano', 'nimbus', 'course longue distance', 'gel-cumulus'] },\n      { name: 'Trail Running', keywords: ['trail', 'montagne', 'outdoor', 'gel-trabuco', 'fujitrail'] },\n      { name: 'Tennis', keywords: ['tennis', 'court', 'gel-resolution', 'padel', 'gel-challenger'] }\n    ]\n  },\n  {\n    brand: 'Salomon',\n    families: [\n      { name: 'Trail Running', keywords: ['trail', 'speedcross', 'outdoor', 'montagne', 'sense ride'] },\n      { name: 'Randonnée', keywords: ['randonnée', 'trekking', 'X Ultra', 'X Access', 'montagne'] },\n      { name: 'Ski & Sports Hiver', keywords: ['ski', 'snowboard', 'hiver', 'neige', 'boots'] }\n    ]\n  }\n];\n\n// Passer la base de données avec l'URL image\nreturn [{\n  json: {\n    ...$input.first().json,\n    productDatabase: JSON.stringify(productDatabase)\n  }\n}];"
+      }
+    },
+    {
+      "id": "6",
+      "name": "Envoi - Analyse en cours",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1000, 180],
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "🔍 *Analyse de l'image en cours...*\n\n⏳ Identification des familles de produits, veuillez patienter.",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram_bot",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "id": "7",
+      "name": "Analyze Image - GPT-4o Vision",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, 280],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"gpt-4o\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Tu es un expert en analyse de produits e-commerce. À partir d'une image de produit, tu identifies les 3 familles de produits les plus proches dans la base de données fournie. Tu retournes UNIQUEMENT un JSON valide (sans markdown, sans explication), avec le format exact suivant : {\\\"results\\\": [{\\\"brand\\\": \\\"NomBrand\\\", \\\"family\\\": \\\"NomFamille\\\", \\\"confidence\\\": 94, \\\"reasoning\\\": \\\"Explication courte en français max 15 mots\\\"}]}\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": [\n        {\n          \"type\": \"text\",\n          \"text\": \"Analyse cette image de produit et retourne les 3 familles les plus similaires parmi cette base de données : {{ $('Load Product Database').first().json.productDatabase }}. Retourne UNIQUEMENT le JSON brut sans markdown.\"\n        },\n        {\n          \"type\": \"image_url\",\n          \"image_url\": {\n            \"url\": \"{{ $('Load Product Database').first().json.imageUrl }}\",\n            \"detail\": \"high\"\n          }\n        }\n      ]\n    }\n  ],\n  \"max_tokens\": 800,\n  \"temperature\": 0.2\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "openai_api",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "id": "8",
+      "name": "Parse & Format Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1400, 280],
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\nconst chatId = $('Load Product Database').first().json.chatId;\n\ntry {\n  // Extraire le contenu de la réponse OpenAI\n  const content = response.choices[0].message.content;\n\n  // Nettoyer les éventuels blocs markdown\n  let jsonStr = content.trim();\n  if (jsonStr.startsWith('```')) {\n    jsonStr = jsonStr.replace(/```json\\n?|```\\n?/g, '').trim();\n  }\n\n  const parsed = JSON.parse(jsonStr);\n  const results = parsed.results || [];\n\n  if (results.length === 0) {\n    throw new Error('Aucun résultat retourné par le modèle');\n  }\n\n  // Emoji de confiance selon le score\n  const getConfidenceEmoji = (score) => {\n    if (score >= 85) return '🟢';\n    if (score >= 65) return '🟡';\n    return '🟠';\n  };\n\n  const rankEmojis = ['1️⃣', '2️⃣', '3️⃣'];\n\n  // Construction du message formaté\n  let message = '🔍 *Analyse terminée !*\\n\\n';\n  message += '📦 *Top 3 familles de produits correspondantes :*\\n\\n';\n\n  results.slice(0, 3).forEach((result, index) => {\n    const emoji = getConfidenceEmoji(result.confidence);\n    message += `${rankEmojis[index]} *${result.brand}* — ${result.family}\\n`;\n    message += `${emoji} Confiance : *${result.confidence}%*\\n`;\n    message += `💬 _${result.reasoning}_\\n\\n`;\n  });\n\n  return [{\n    json: {\n      chatId,\n      message,\n      success: true\n    }\n  }];\n\n} catch (error) {\n  return [{\n    json: {\n      chatId,\n      message: null,\n      success: false,\n      error: error.message\n    }\n  }];\n}"
+      }
+    },
+    {
+      "id": "9",
+      "name": "Analyse OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1600, 280],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "success-check",
+              "leftValue": "={{ $json.success }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "10",
+      "name": "Envoie Résultats",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1800, 180],
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram_bot",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "id": "11",
+      "name": "Envoie Erreur Analyse",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1800, 400],
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "❌ *Erreur lors de l'analyse de l'image.*\n\n🔄 Veuillez réessayer avec une autre URL d'image.\n\n_Assurez-vous que l'image est accessible publiquement et que l'URL est valide._",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "telegram_bot",
+          "name": "Telegram Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [{"node": "Extract Image URL", "type": "main", "index": 0}]
+      ]
+    },
+    "Extract Image URL": {
+      "main": [
+        [{"node": "URL Found?", "type": "main", "index": 0}]
+      ]
+    },
+    "URL Found?": {
+      "main": [
+        [{"node": "Load Product Database", "type": "main", "index": 0}],
+        [{"node": "Erreur - Pas d'URL", "type": "main", "index": 0}]
+      ]
+    },
+    "Load Product Database": {
+      "main": [
+        [{"node": "Envoi - Analyse en cours", "type": "main", "index": 0}]
+      ]
+    },
+    "Envoi - Analyse en cours": {
+      "main": [
+        [{"node": "Analyze Image - GPT-4o Vision", "type": "main", "index": 0}]
+      ]
+    },
+    "Analyze Image - GPT-4o Vision": {
+      "main": [
+        [{"node": "Parse & Format Results", "type": "main", "index": 0}]
+      ]
+    },
+    "Parse & Format Results": {
+      "main": [
+        [{"node": "Analyse OK?", "type": "main", "index": 0}]
+      ]
+    },
+    "Analyse OK?": {
+      "main": [
+        [{"node": "Envoie Résultats", "type": "main", "index": 0}],
+        [{"node": "Envoie Erreur Analyse", "type": "main", "index": 0}]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
