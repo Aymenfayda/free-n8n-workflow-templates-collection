@@ -1,0 +1,335 @@
+{
+  "name": "Telegram E-commerce Product Family Classifier with AI Vision",
+  "nodes": [
+    {
+      "id": "node-telegram-trigger",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 300],
+      "webhookId": "telegram-product-classifier",
+      "parameters": {
+        "updates": ["message"],
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "id": "node-extract-url",
+      "name": "Extract Image URL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [250, 300],
+      "parameters": {
+        "jsCode": "// Extract image URL and chat metadata from the Telegram message\nconst message = $input.first().json.message || {};\nconst text = message.text || '';\nconst chatId = message.chat?.id;\nconst username = message.from?.username || message.from?.first_name || 'Utilisateur';\n\n// Extract first URL found in the message\nconst urlRegex = /(https?:\\/\\/[^\\s]+)/gi;\nconst urls = text.match(urlRegex);\n// Clean trailing punctuation that might be part of the text, not the URL\nconst imageUrl = urls ? urls[0].replace(/[).,;!?]+$/, '') : null;\n\nreturn [{\n  json: {\n    chatId,\n    username,\n    imageUrl,\n    hasUrl: !!imageUrl,\n    originalText: text\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-check-url",
+      "name": "URL Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [500, 300],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-has-url",
+              "leftValue": "={{ $json.hasUrl }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "node-send-no-url-error",
+      "name": "Send No URL Error",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [750, 480],
+      "parameters": {
+        "chatId": "={{ $('Extract Image URL').first().json.chatId }}",
+        "text": "❌ <b>Aucune URL détectée !</b>\n\nEnvoie-moi un message contenant un lien vers une image produit.\n\n<i>Exemple :</i>\n<code>https://example.com/image-produit.jpg</code>",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "id": "node-load-database",
+      "name": "Load Product Database",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [750, 180],
+      "parameters": {
+        "jsCode": "// ============================================================\n// PRODUCT FAMILY DATABASE\n// Customize this list with your real brands and product families\n// You can also connect this to Google Sheets, Airtable, or any DB\n// ============================================================\nconst productDatabase = [\n  {\n    brand: \"Nike\",\n    families: [\n      \"Chaussures de running\",\n      \"Chaussures de basketball\",\n      \"Chaussures lifestyle / Sneakers\",\n      \"Vêtements de sport homme\",\n      \"Vêtements de sport femme\",\n      \"Accessoires fitness & sport\"\n    ]\n  },\n  {\n    brand: \"Adidas\",\n    families: [\n      \"Chaussures de running\",\n      \"Chaussures de football\",\n      \"Chaussures Originals / Streetwear\",\n      \"Vêtements sportswear\",\n      \"Accessoires sport & fitness\"\n    ]\n  },\n  {\n    brand: \"Apple\",\n    families: [\n      \"Smartphones iPhone\",\n      \"Laptops MacBook\",\n      \"Tablettes iPad\",\n      \"Montres connectées Apple Watch\",\n      \"Écouteurs & Audio AirPods\",\n      \"Accessoires Apple\"\n    ]\n  },\n  {\n    brand: \"Samsung\",\n    families: [\n      \"Smartphones Galaxy\",\n      \"Tablettes Galaxy Tab\",\n      \"TV & Écrans\",\n      \"Appareils photo & Caméras\",\n      \"Accessoires Samsung\"\n    ]\n  },\n  {\n    brand: \"Sony\",\n    families: [\n      \"Casques & Écouteurs audio\",\n      \"Enceintes Bluetooth\",\n      \"Appareils photo & Objectifs\",\n      \"TV OLED & QLED\",\n      \"Consoles PlayStation\",\n      \"Accessoires gaming\"\n    ]\n  },\n  {\n    brand: \"L'Oréal\",\n    families: [\n      \"Soins visage & Crèmes\",\n      \"Maquillage lèvres\",\n      \"Maquillage yeux\",\n      \"Soins & Colorations cheveux\",\n      \"Parfums femme\"\n    ]\n  },\n  {\n    brand: \"IKEA\",\n    families: [\n      \"Mobilier salon & Canapés\",\n      \"Mobilier chambre & Lits\",\n      \"Cuisine & Vaisselle\",\n      \"Rangement & Organisation\",\n      \"Luminaires & Éclairage\",\n      \"Décoration intérieure\"\n    ]\n  },\n  {\n    brand: \"Zara\",\n    families: [\n      \"Mode femme casual\",\n      \"Mode homme casual\",\n      \"Mode enfant\",\n      \"Accessoires mode & Sacs\",\n      \"Chaussures mode\"\n    ]\n  },\n  {\n    brand: \"H&M\",\n    families: [\n      \"Mode femme\",\n      \"Mode homme\",\n      \"Mode enfant & Bébé\",\n      \"Lingerie & Sous-vêtements\",\n      \"Accessoires & Bijoux\"\n    ]\n  },\n  {\n    brand: \"Decathlon\",\n    families: [\n      \"Équipement football & Sports collectifs\",\n      \"Équipement cyclisme & Vélos\",\n      \"Équipement natation & Plage\",\n      \"Randonnée & Camping\",\n      \"Fitness & Musculation\",\n      \"Sports de raquette\"\n    ]\n  }\n];\n\n// Build a flat list for the AI prompt\nconst familiesList = productDatabase.flatMap(supplier =>\n  supplier.families.map(family => `- [${supplier.brand}] ${family}`)\n).join('\\n');\n\nreturn [{\n  json: {\n    chatId: $input.first().json.chatId,\n    username: $input.first().json.username,\n    imageUrl: $input.first().json.imageUrl,\n    productDatabase,\n    familiesList\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-send-processing",
+      "name": "Send Processing Message",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1000, 60],
+      "parameters": {
+        "chatId": "={{ $('Load Product Database').first().json.chatId }}",
+        "text": "🔍 <b>Analyse en cours...</b>\n\nJe télécharge et analyse l'image, puis je compare avec notre base de données produits. Patiente quelques secondes ⏳",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "id": "node-openai-vision",
+      "name": "Analyze Image with AI Vision",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1000, 220],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "body": "={\n  \"model\": \"gpt-4o\",\n  \"temperature\": 0.1,\n  \"max_tokens\": 600,\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Tu es un classificateur de familles de produits pour une entreprise e-commerce. Tu analyses des images de produits et identifies les 3 familles de produits les plus similaires dans notre base de données, avec un taux de confiance précis. Tu réponds TOUJOURS en JSON valide, sans markdown, sans explication.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": [\n        {\n          \"type\": \"text\",\n          \"text\": \"Analyse cette image de produit et trouve les 3 familles les plus proches dans notre base de données.\\n\\nBase de données des familles produits disponibles :\\n{{ $('Load Product Database').first().json.familiesList }}\\n\\nRéponds UNIQUEMENT avec un JSON valide (pas de markdown, pas de backticks) dans ce format exact :\\n[{\\\"rank\\\":1,\\\"brand\\\":\\\"...\\\",\\\"family\\\":\\\"...\\\",\\\"confidence\\\":95,\\\"reason\\\":\\\"Explication courte en français\\\"},{\\\"rank\\\":2,\\\"brand\\\":\\\"...\\\",\\\"family\\\":\\\"...\\\",\\\"confidence\\\":78,\\\"reason\\\":\\\"...\\\"},{\\\"rank\\\":3,\\\"brand\\\":\\\"...\\\",\\\"family\\\":\\\"...\\\",\\\"confidence\\\":62,\\\"reason\\\":\\\"...\\\"}]\"\n        },\n        {\n          \"type\": \"image_url\",\n          \"image_url\": {\n            \"url\": \"{{ $('Load Product Database').first().json.imageUrl }}\",\n            \"detail\": \"low\"\n          }\n        }\n      ]\n    }\n  ]\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YOUR_OPENAI_CREDENTIAL_ID",
+          "name": "OpenAI API Key"
+        }
+      }
+    },
+    {
+      "id": "node-parse-results",
+      "name": "Parse & Format Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 220],
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\nconst chatId = $('Load Product Database').first().json.chatId;\nconst imageUrl = $('Load Product Database').first().json.imageUrl;\n\n// Extract the AI response content\nconst content = response?.choices?.[0]?.message?.content || '';\n\nlet results = [];\nlet parseError = false;\n\ntry {\n  // Clean the response in case AI added markdown code blocks\n  const cleaned = content\n    .replace(/```json/gi, '')\n    .replace(/```/g, '')\n    .trim();\n  results = JSON.parse(cleaned);\n} catch (e) {\n  parseError = true;\n}\n\nif (parseError || !Array.isArray(results) || results.length === 0) {\n  return [{\n    json: {\n      chatId,\n      success: false,\n      message: '❌ <b>Erreur d\\'analyse</b>\\n\\nJe n\\'ai pas pu analyser l\\'image correctement. Vérifie que l\\'URL est directement une image (ex: .jpg, .png, .webp) et réessaie.'\n    }\n  }];\n}\n\n// Confidence emoji helper\nconst getEmoji = (confidence) => {\n  if (confidence >= 80) return '🟢';\n  if (confidence >= 60) return '🟡';\n  return '🟠';\n};\n\n// Rank emoji helper\nconst rankEmoji = ['1️⃣', '2️⃣', '3️⃣'];\n\n// Build the Telegram message\nconst lines = [\n  `🔍 <b>Analyse terminée !</b>`,\n  ``,\n  `📦 Top 3 familles de produits correspondantes :`,\n  ``\n];\n\nresults.slice(0, 3).forEach((item, index) => {\n  const emoji = getEmoji(item.confidence);\n  lines.push(`${rankEmoji[index]} <b>${item.brand} — ${item.family}</b>`);\n  lines.push(`   ${emoji} Confiance : <b>${item.confidence}%</b>`);\n  lines.push(`   💬 <i>${item.reason}</i>`);\n  lines.push(``);\n});\n\nlines.push(`🔗 <a href=\"${imageUrl}\">Voir l'image analysée</a>`);\n\nreturn [{\n  json: {\n    chatId,\n    success: true,\n    message: lines.join('\\n')\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-check-success",
+      "name": "Analysis OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1500, 220],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-success",
+              "leftValue": "={{ $json.success }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "node-send-results",
+      "name": "Send Results",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1750, 160],
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "disable_web_page_preview": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "id": "node-send-ai-error",
+      "name": "Send AI Error",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1750, 320],
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extract Image URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Image URL": {
+      "main": [
+        [
+          {
+            "node": "URL Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "URL Found?": {
+      "main": [
+        [
+          {
+            "node": "Load Product Database",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send No URL Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Product Database": {
+      "main": [
+        [
+          {
+            "node": "Send Processing Message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Analyze Image with AI Vision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analyze Image with AI Vision": {
+      "main": [
+        [
+          {
+            "node": "Parse & Format Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Format Results": {
+      "main": [
+        [
+          {
+            "node": "Analysis OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Analysis OK?": {
+      "main": [
+        [
+          {
+            "node": "Send Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send AI Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": ""
+  },
+  "tags": ["telegram", "e-commerce", "AI", "vision", "product-classifier"],
+  "notes": "## Telegram E-commerce Product Family Classifier\n\nThis workflow lets you send a product image URL via Telegram and automatically classifies it against your product family database using GPT-4o Vision.\n\n### Setup Instructions\n1. **Telegram Bot**: Create a bot via @BotFather, get the token, and set up the credential in n8n\n2. **OpenAI API**: Add your OpenAI API key as an HTTP Header Auth credential (header: Authorization, value: Bearer YOUR_API_KEY)\n3. **Product Database**: Edit the 'Load Product Database' node and replace the sample brands/families with your real data\n4. **Replace credential IDs**: In each node, replace YOUR_TELEGRAM_CREDENTIAL_ID and YOUR_OPENAI_CREDENTIAL_ID with your actual n8n credential IDs\n\n### How it works\n- User sends a message to the Telegram bot containing an image URL\n- n8n extracts the URL and validates it\n- GPT-4o Vision analyzes the image and compares it against all product families\n- Bot replies with the top 3 matching families and a confidence score (0-100%)\n\n### Customization\n- **Database source**: Replace the hardcoded database in 'Load Product Database' with a Google Sheets or Airtable node to make it dynamic\n- **Model**: Change 'gpt-4o' to 'gpt-4o-mini' in the HTTP Request node for lower cost (slightly less accurate)\n- **Language**: The AI prompt and responses are in French by default — edit the system prompt to change language\n- **Branding**: Customize the Telegram message format in the 'Parse & Format Results' node"
+}
